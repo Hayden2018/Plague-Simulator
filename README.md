@@ -69,3 +69,7 @@ powershell -ExecutionPolicy Bypass -File .\app-server.ps1
 - **`CORPSE_HANDLE`** (`true`): When enabled, deceased individuals stop transmitting; when disabled, corpses remain infectious.
 - **`AIRBRONE`** (`true`): When enabled, coughing individuals transmit at `2 × RANGE`.
 - **`RANDOM_PROGRESS`** (`true`): When enabled, severity deltas are drawn from `Normal(PROGRESS_RATE, PROGRESS_STD_DEV)` (allowing recovery with antibodies if severity drops below `0`); otherwise severity increases linearly by `PROGRESS_RATE`.
+
+## Roadmap / TODO
+
+- **Vaccination Rate (`VACCINATION_RATE`):** Each iteration, vaccinate a configurable percentage of healthy susceptible agents so they gain immunity directly (optionally paired with a rollout start iteration or vaccine effectiveness).
