@@ -160,9 +160,11 @@ function Start-Backend {
   $mapSize        = if ($null -ne $Params.mapSize)        { [int]$Params.mapSize }           else { 600 }
   $populationSize = if ($null -ne $Params.populationSize) { [int]$Params.populationSize }    else { 3000 }
   $range          = if ($null -ne $Params.range)          { [int]$Params.range }             else { 4 }
-  $corpseHandle   = if ($null -ne $Params.corpseHandle)   { if ($Params.corpseHandle) { 1 } else { 0 } } else { 1 }
-  $airborne       = if ($null -ne $Params.airborne)       { if ($Params.airborne) { 1 } else { 0 } } else { 1 }
-  $randomProgress = if ($null -ne $Params.randomProgress) { if ($Params.randomProgress) { 1 } else { 0 } } else { 1 }
+  $corpseHandle      = if ($null -ne $Params.corpseHandle)      { if ($Params.corpseHandle) { 1 } else { 0 } } else { 1 }
+  $airborne          = if ($null -ne $Params.airborne)          { if ($Params.airborne) { 1 } else { 0 } } else { 1 }
+  $randomProgress    = if ($null -ne $Params.randomProgress)    { if ($Params.randomProgress) { 1 } else { 0 } } else { 1 }
+  $maskEffectiveness = if ($null -ne $Params.maskEffectiveness) { [double]$Params.maskEffectiveness } else { 0.5 }
+  $progressStdDev    = if ($null -ne $Params.progressStdDev)    { [double]$Params.progressStdDev }    else { 0.02 }
 
   $argList = @(
     (Format-Invariant $coughMargin),
@@ -175,7 +177,9 @@ function Start-Backend {
     $range.ToString(),
     $corpseHandle.ToString(),
     $airborne.ToString(),
-    $randomProgress.ToString()
+    $randomProgress.ToString(),
+    (Format-Invariant $maskEffectiveness),
+    (Format-Invariant $progressStdDev)
   ) -join ' '
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo

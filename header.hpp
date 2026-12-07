@@ -19,6 +19,9 @@ struct SimConfig {
     bool corpseHandle = true;
     bool airborne = true;
     bool randomProgress = true;
+
+    float maskEffectiveness = 0.5f;
+    float progressStdDev = 0.02f;
 };
 
 struct Pathogen {
@@ -81,7 +84,7 @@ private:
     SimConfig cfg_;
     int iteration_ = 0;
     int jumpThreshold_ = 0;
-    int transferThreshold_ = 0;
+    int transferThresh_[3] = {0, 0, 0};
 
     std::mt19937 rng_;
     std::normal_distribution<float> normalDist_;

@@ -4,7 +4,7 @@ An interactive 2D agent-based epidemic simulator inspired by **COVID-19**, combi
 
 ## Highlights
 
-- **COVID-19–inspired transmission mechanics:** Models 2D random-walk movement, long-distance random jumps, mask wearing (halving transmission probability when either party is masked), coughing onset doubling airborne transmission range, probabilistic vs. deterministic disease progression with antibody recovery, and corpse handling.
+- **COVID-19–inspired transmission mechanics:** Models 2D random-walk movement, long-distance random jumps, multiplicative mask filtration (`raw_prob × (1 - me)^k` for `k ∈ {0, 1, 2}` masked parties), coughing onset doubling airborne transmission range, independent mean/std-dev stochastic progression (`Normal(μ, σ)`) with antibody recovery, and corpse handling.
 - **Optimized C++17 backend (`main.cpp`, `header.hpp`):**
   - **O(N) spatial hash grid** replaces the original `O(N²)` full-population neighbor scan per tick, with zero per-tick heap allocations.
   - Inline `Pathogen` state inside a contiguous `std::vector<Person>` (no per-infection `new`/`delete` churn or memory leaks).
@@ -13,7 +13,7 @@ An interactive 2D agent-based epidemic simulator inspired by **COVID-19**, combi
   - Live high-DPI `<canvas>` population map (Healthy, Immune/Recovered, Infected, Coughing, Deceased) with auto-fit bounds and pan/zoom.
   - Real-time epidemic curve chart and live KPI metrics (including C++ backend step latency in ms).
   - **Light and Dark themes** (auto-detected with manual toggle persisted in `localStorage`).
-  - Scenario presets and interactive controls for all 11 simulation parameters.
+  - Scenario presets, live state-transition logic guide, and interactive controls for all 13 simulation parameters.
 - **One-click desktop experience (`Start Plague Simulator.vbs` + `app-server.ps1`):**
   - Auto-compiles `backend.exe` with `g++ -O3 -std=c++17` if missing or outdated.
   - Serves `index.html` on `127.0.0.1` in a chromeless browser app window and automatically terminates both the local server and `backend.exe` when the window is closed.
@@ -53,9 +53,11 @@ powershell -ExecutionPolicy Bypass -File .\app-server.ps1
 
 ### Disease Dynamics (Float)
 - **`COUGHT_MARGIN`** (`0.1`): Severity threshold at which coughing begins. For airborne pathogens, coughing doubles the transmission radius.
-- **`PROGRESS_RATE`** (`0.02`): Base rate at which severity advances each tick; health loss per tick equals current severity.
-- **`TRANSFER_PROB`** (`0.3`): Probability of infecting a nearby susceptible person per tick.
-- **`MASKED_RATIO`** (`0.4`): Fraction of the population wearing masks. If either the infected host or susceptible person is masked, transmission probability is halved.
+- **`PROGRESS_RATE`** (`0.02`, range `≥ 0`): Mean rate (`μ`) at which severity advances each tick; health loss per tick equals current severity. Setting `0` produces an unbiased random walk when `RANDOM_PROGRESS` is enabled (or permanent asymptomatic carriers when deterministic).
+- **`PROGRESS_STD_DEV`** (`0.02`, range `≥ 0`): Standard deviation (`σ`) of per-tick severity deltas when `RANDOM_PROGRESS` is enabled (`Normal(μ, σ)`).
+- **`TRANSFER_PROB`** (`0.3`): Raw per-tick probability of infecting a nearby susceptible person when neither party is masked.
+- **`MASKED_RATIO`** (`0.4`): Fraction of the population wearing masks.
+- **`MASK_EFFECTIVENESS`** (`0.5`, range `0–1`): Mask filtration efficiency (`me`). Effective transfer probability scales as `TRANSFER_PROB × (1 − me)^k`, where `k ∈ {0, 1, 2}` is the number of masked parties in contact.
 - **`JUMP_PROB`** (`0.002`): Per-tick probability of an individual jumping to a random location within the initial map square (modeling long-distance travel).
 
 ### Population & Space (Integer)
@@ -66,4 +68,4 @@ powershell -ExecutionPolicy Bypass -File .\app-server.ps1
 ### Policy & Behavior (Boolean)
 - **`CORPSE_HANDLE`** (`true`): When enabled, deceased individuals stop transmitting; when disabled, corpses remain infectious.
 - **`AIRBRONE`** (`true`): When enabled, coughing individuals transmit at `2 × RANGE`.
-- **`RANDOM_PROGRESS`** (`true`): When enabled, severity deltas are drawn from `Normal(PROGRESS_RATE, PROGRESS_RATE)` (allowing recovery with antibodies if severity drops below `0`); otherwise severity increases linearly by `PROGRESS_RATE`.
+- **`RANDOM_PROGRESS`** (`true`): When enabled, severity deltas are drawn from `Normal(PROGRESS_RATE, PROGRESS_STD_DEV)` (allowing recovery with antibodies if severity drops below `0`); otherwise severity increases linearly by `PROGRESS_RATE`.

@@ -696,7 +696,7 @@
                 <div class="logic-card-title"><span class="logic-step-num">2</span>Transmission (Healthy &rarr; Infected)</div>
                 <ul class="logic-list">
                   <li>Host checks susceptible (<strong>Healthy</strong>, non-immune) neighbors within radius <span class="logic-code" id="ruleRangeBase">4</span> (or <span class="logic-code" id="ruleRangeCough">8</span> while coughing — <strong id="ruleAirborneState">Airborne ON</strong>).</li>
-                  <li><strong>Masking:</strong> <span class="logic-code" id="ruleMasked">40%</span> wear masks. If either party is masked, infection chance is halved: <span class="logic-code" id="ruleProbUnmasked">30.0%</span> unmasked vs <span class="logic-code" id="ruleProbMasked">15.0%</span> masked.</li>
+                  <li><strong>Masking:</strong> <span class="logic-code" id="ruleMasked">40%</span> wear masks (effectiveness <span class="logic-code" id="ruleMaskEff">me = 0.50</span>). Transfer uses <span class="logic-code">raw &times; (1 &minus; me)<sup>k</sup></span> where <span class="logic-code">k</span> is masked parties: 0 masked <span class="logic-code" id="ruleProb0">30.0%</span>, 1 masked <span class="logic-code" id="ruleProb1">15.0%</span>, both masked <span class="logic-code" id="ruleProb2">7.5%</span>.</li>
                   <li><strong>Corpses:</strong> <span id="ruleCorpseText">Deceased stop transmitting (Corpse Handling ON).</span></li>
                 </ul>
               </div>
@@ -704,10 +704,10 @@
               <div class="logic-card">
                 <div class="logic-card-title"><span class="logic-step-num">3</span>Progression, Recovery &amp; Death</div>
                 <ul class="logic-list">
-                  <li><strong>Severity delta/tick:</strong> <span id="ruleProgressExpr"><span class="logic-code">Normal(0.020, 0.020)</span> (Random ON)</span>.</li>
+                  <li><strong>Severity delta/tick:</strong> <span id="ruleProgressExpr"><span class="logic-code">+Normal(0.020, 0.020)</span> (Random ON)</span>.</li>
                   <li><strong>Coughing onset:</strong> triggered when <span class="logic-code" id="ruleCoughExpr">severity &gt; 0.10</span>.</li>
-                  <li><strong>Recovery:</strong> if <span class="logic-code">severity &lt; 0</span>, host cures permanently with antibodies (<span id="ruleRecoveryNote">enabled</span>).</li>
-                  <li><strong>Health drain:</strong> <span class="logic-code">HP -= severity</span> each tick; death occurs at <span class="logic-code">HP &le; 0</span>.</li>
+                  <li><strong>Recovery:</strong> if <span class="logic-code">severity &lt; 0</span>, host cures permanently with antibodies (<span id="ruleRecoveryNote">possible via Random Progression</span>).</li>
+                  <li><strong>Health drain:</strong> <span class="logic-code">HP -= severity</span> each tick; death occurs at <span class="logic-code">HP &le; 0</span>. <span id="ruleCarrierNote"></span></li>
                 </ul>
               </div>
             </div>
@@ -759,7 +759,7 @@
 
         <div class="panel">
           <div class="panel-head">
-            <span class="panel-title">Simulation Parameters (11)</span>
+            <span class="panel-title">Simulation Parameters</span>
           </div>
           <div class="controls-body">
             <div class="group-label">Disease Dynamics</div>
@@ -775,11 +775,20 @@
 
               <div class="param-row">
                 <div class="param-top">
-                  <span class="param-name">Progress Rate</span>
+                  <span class="param-name">Progress Rate (&mu;)</span>
                   <span class="param-val" id="val_progressRate">0.020</span>
                 </div>
-                <input type="range" id="p_progressRate" min="0.002" max="0.15" step="0.002" value="0.02" />
-                <div class="param-hint">Mean severity increase per tick; each tick drains HP by current severity.</div>
+                <input type="range" id="p_progressRate" min="0" max="0.15" step="0.002" value="0.02" />
+                <div class="param-hint">Mean severity increase per tick (0 = unbiased random walk if Random ON, or asymptomatic carrier if OFF).</div>
+              </div>
+
+              <div class="param-row" id="row_progressStdDev">
+                <div class="param-top">
+                  <span class="param-name">Progress Std Dev (&sigma;)</span>
+                  <span class="param-val" id="val_progressStdDev">0.020</span>
+                </div>
+                <input type="range" id="p_progressStdDev" min="0" max="0.15" step="0.002" value="0.02" />
+                <div class="param-hint">Spread of per-tick Normal(&mu;, &sigma;) severity noise; higher &sigma; increases both recovery chance and tail severity.</div>
               </div>
 
               <div class="param-row">
@@ -788,7 +797,7 @@
                   <span class="param-val" id="val_transferProb">0.30</span>
                 </div>
                 <input type="range" id="p_transferProb" min="0.02" max="1.0" step="0.01" value="0.30" />
-                <div class="param-hint">Base per-tick infection chance when a susceptible agent is within range.</div>
+                <div class="param-hint">Raw per-tick infection chance when neither party is masked and within range.</div>
               </div>
 
               <div class="param-row">
@@ -797,7 +806,16 @@
                   <span class="param-val" id="val_maskedRatio">40%</span>
                 </div>
                 <input type="range" id="p_maskedRatio" min="0" max="1" step="0.05" value="0.40" />
-                <div class="param-hint">Share wearing masks; halves infection chance if either host or target is masked.</div>
+                <div class="param-hint">Share of the population wearing masks.</div>
+              </div>
+
+              <div class="param-row">
+                <div class="param-top">
+                  <span class="param-name">Mask Effectiveness (me)</span>
+                  <span class="param-val" id="val_maskEffectiveness">0.50</span>
+                </div>
+                <input type="range" id="p_maskEffectiveness" min="0" max="1" step="0.05" value="0.50" />
+                <div class="param-hint">Filtration efficiency (0&ndash;1): multiplies transfer prob by (1 &minus; me) for 1 mask or (1 &minus; me)&sup2; if both wear masks.</div>
               </div>
 
               <div class="param-row">
@@ -910,23 +928,27 @@
       // ---------- Presets & Parameter Binding ----------
       const PRESETS = {
         covid: {
-          coughMargin: 0.10, progressRate: 0.02, transferProb: 0.30, maskedRatio: 0.40,
-          jumpProb: 0.002, mapSize: 600, populationSize: 3000, range: 4,
+          coughMargin: 0.10, progressRate: 0.02, progressStdDev: 0.02, transferProb: 0.30,
+          maskedRatio: 0.40, maskEffectiveness: 0.50, jumpProb: 0.002,
+          mapSize: 600, populationSize: 3000, range: 4,
           corpseHandle: true, airborne: true, randomProgress: true
         },
         unmitigated: {
-          coughMargin: 0.08, progressRate: 0.02, transferProb: 0.45, maskedRatio: 0.0,
-          jumpProb: 0.004, mapSize: 600, populationSize: 4000, range: 6,
+          coughMargin: 0.08, progressRate: 0.02, progressStdDev: 0.02, transferProb: 0.45,
+          maskedRatio: 0.0, maskEffectiveness: 0.50, jumpProb: 0.004,
+          mapSize: 600, populationSize: 4000, range: 6,
           corpseHandle: true, airborne: true, randomProgress: true
         },
         strict: {
-          coughMargin: 0.12, progressRate: 0.02, transferProb: 0.25, maskedRatio: 0.85,
-          jumpProb: 0.0005, mapSize: 600, populationSize: 3000, range: 4,
+          coughMargin: 0.12, progressRate: 0.02, progressStdDev: 0.02, transferProb: 0.25,
+          maskedRatio: 0.85, maskEffectiveness: 0.75, jumpProb: 0.0005,
+          mapSize: 600, populationSize: 3000, range: 4,
           corpseHandle: true, airborne: true, randomProgress: true
         },
         lethal: {
-          coughMargin: 0.10, progressRate: 0.04, transferProb: 0.40, maskedRatio: 0.20,
-          jumpProb: 0.003, mapSize: 550, populationSize: 3000, range: 6,
+          coughMargin: 0.10, progressRate: 0.04, progressStdDev: 0.01, transferProb: 0.40,
+          maskedRatio: 0.20, maskEffectiveness: 0.40, jumpProb: 0.003,
+          mapSize: 550, populationSize: 3000, range: 6,
           corpseHandle: false, airborne: true, randomProgress: false
         }
       };
@@ -934,8 +956,10 @@
       const formatters = {
         coughMargin: v => Number(v).toFixed(2),
         progressRate: v => Number(v).toFixed(3),
+        progressStdDev: v => Number(v).toFixed(3),
         transferProb: v => Number(v).toFixed(2),
         maskedRatio: v => Math.round(Number(v) * 100) + '%',
+        maskEffectiveness: v => Number(v).toFixed(2),
         jumpProb: v => Number(v).toFixed(4),
         mapSize: v => String(Math.round(Number(v))),
         populationSize: v => Number(v).toLocaleString(),
@@ -957,6 +981,8 @@
 
       function updateTransitionLogicPanel() {
         const p = readParams();
+        document.getElementById('row_progressStdDev').style.display = p.randomProgress ? '' : 'none';
+
         document.getElementById('flowCough').textContent = p.coughMargin.toFixed(2);
         document.getElementById('ruleMapBox').textContent = `${p.mapSize}×${p.mapSize}`;
         document.getElementById('rulePop').textContent = p.populationSize.toLocaleString();
@@ -966,20 +992,30 @@
         document.getElementById('ruleRangeCough').textContent = String(p.airborne ? p.range * 2 : p.range);
         document.getElementById('ruleAirborneState').textContent = p.airborne ? 'Airborne ON (2×)' : 'Airborne OFF (1×)';
         document.getElementById('ruleMasked').textContent = Math.round(p.maskedRatio * 100) + '%';
-        document.getElementById('ruleProbUnmasked').textContent = (p.transferProb * 100).toFixed(1) + '%';
-        document.getElementById('ruleProbMasked').textContent = (p.transferProb * 50).toFixed(1) + '%';
+        document.getElementById('ruleMaskEff').textContent = `me = ${p.maskEffectiveness.toFixed(2)}`;
+
+        const pass = 1 - p.maskEffectiveness;
+        document.getElementById('ruleProb0').textContent = (p.transferProb * 100).toFixed(1) + '%';
+        document.getElementById('ruleProb1').textContent = (p.transferProb * pass * 100).toFixed(1) + '%';
+        document.getElementById('ruleProb2').textContent = (p.transferProb * pass * pass * 100).toFixed(1) + '%';
+
         document.getElementById('ruleCorpseText').textContent = p.corpseHandle
           ? 'Deceased stop transmitting (Corpse Handling ON).'
           : 'Deceased remain infectious until epidemic ends (Corpse Handling OFF).';
 
         const rateStr = p.progressRate.toFixed(3);
-        document.getElementById('ruleProgressExpr').innerHTML = p.randomProgress
-          ? `<span class="logic-code">+Normal(${rateStr}, ${rateStr})</span> (Random ON)`
-          : `<span class="logic-code">+${rateStr}</span> fixed linear (Random OFF)`;
+        const stdStr = p.progressStdDev.toFixed(3);
+        const isStochastic = p.randomProgress && p.progressStdDev > 0;
+        document.getElementById('ruleProgressExpr').innerHTML = isStochastic
+          ? `<span class="logic-code">+Normal(${rateStr}, ${stdStr})</span> (Random ON)`
+          : `<span class="logic-code">+${rateStr}</span> fixed linear (${p.randomProgress ? 'σ = 0' : 'Random OFF'})`;
         document.getElementById('ruleCoughExpr').textContent = `severity > ${p.coughMargin.toFixed(2)}`;
-        document.getElementById('ruleRecoveryNote').textContent = p.randomProgress
-          ? 'possible via Random Progression'
-          : 'disabled while Random Progression is OFF';
+        document.getElementById('ruleRecoveryNote').textContent = isStochastic
+          ? (p.progressRate === 0 ? 'unbiased random walk — high recovery rate' : 'possible via Random Progression')
+          : 'disabled while progression is deterministic';
+        document.getElementById('ruleCarrierNote').textContent = (!isStochastic && p.progressRate === 0)
+          ? 'At μ = 0 (deterministic), infected stay at severity 0 as permanent asymptomatic carriers.'
+          : '';
       }
 
       function readParams() {

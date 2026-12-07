@@ -75,14 +75,23 @@ void SpatialHashGrid::insert(int personIdx, int x, int y) {
 
 Simulation::Simulation(const SimConfig& config, uint32_t seed)
     : cfg_(config),
-      jumpThreshold_(static_cast<int>(config.jumpProb * 10000.0f)),
-      transferThreshold_(static_cast<int>(config.transferProb * 10000.0f)),
+      jumpThreshold_(static_cast<int>(std::lround(std::clamp(config.jumpProb, 0.0f, 1.0f) * 10000.0f))),
       rng_(seed == 0 ? std::random_device{}() : seed),
-      normalDist_(config.progressRate, std::max(config.progressRate, 1e-6f)) {
+      normalDist_(std::max(0.0f, config.progressRate), std::max(config.progressStdDev, 1e-6f)) {
 
+    cfg_.progressRate = std::max(0.0f, cfg_.progressRate);
+    cfg_.progressStdDev = std::max(0.0f, cfg_.progressStdDev);
+    cfg_.transferProb = std::clamp(cfg_.transferProb, 0.0f, 1.0f);
+    cfg_.maskedRatio = std::clamp(cfg_.maskedRatio, 0.0f, 1.0f);
+    cfg_.maskEffectiveness = std::clamp(cfg_.maskEffectiveness, 0.0f, 1.0f);
     cfg_.mapSize = std::max(10, cfg_.mapSize);
     cfg_.populationSize = std::clamp(cfg_.populationSize, 1, 100000);
     cfg_.range = std::max(1, cfg_.range);
+
+    const float pass = 1.0f - cfg_.maskEffectiveness;
+    transferThresh_[0] = static_cast<int>(std::lround(cfg_.transferProb * 10000.0f));
+    transferThresh_[1] = static_cast<int>(std::lround(cfg_.transferProb * pass * 10000.0f));
+    transferThresh_[2] = static_cast<int>(std::lround(cfg_.transferProb * pass * pass * 10000.0f));
 
     const int maxRange = cfg_.airborne ? (cfg_.range * 2) : cfg_.range;
     vulnerableGrid_.init(cfg_.populationSize, maxRange);
@@ -127,7 +136,7 @@ void Simulation::actPathogen(Person& host) {
         return;
     }
 
-    if (cfg_.randomProgress) {
+    if (cfg_.randomProgress && cfg_.progressStdDev > 0.0f) {
         host.disease.severity += normalDist_(rng_);
     } else {
         host.disease.severity += cfg_.progressRate;
@@ -165,10 +174,9 @@ void Simulation::actPathogen(Person& host) {
                 if ((dx * dx + dy * dy) > effRangeSq) {
                     continue;
                 }
-                if ((host.masked || target.masked) && ((rng_() & 1u) == 0u)) {
-                    continue;
-                }
-                if (static_cast<int>(rng_() % 10000u) < transferThreshold_) {
+                const int maskedCount = (host.masked ? 1 : 0) + (target.masked ? 1 : 0);
+                const int thresh = transferThresh_[maskedCount];
+                if (thresh > 0 && static_cast<int>(rng_() % 10000u) < thresh) {
                     target.infect();
                 }
             }
@@ -313,6 +321,8 @@ int main(int argc, char* argv[]) {
         cfg.corpseHandle = std::stoi(argv[9]) != 0;
         cfg.airborne = std::stoi(argv[10]) != 0;
         cfg.randomProgress = std::stoi(argv[11]) != 0;
+        cfg.maskEffectiveness = (argc >= 13) ? std::stof(argv[12]) : 0.5f;
+        cfg.progressStdDev = (argc >= 14) ? std::stof(argv[13]) : cfg.progressRate;
     }
 
     Simulation sim(cfg);
