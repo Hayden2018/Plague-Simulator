@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File .\app-server.ps1
 
 ### Disease Dynamics (Float)
 - **`COUGHT_MARGIN`** (`0.1`): Severity threshold at which coughing begins. For airborne pathogens, coughing doubles the transmission radius.
-- **`PROGRESS_RATE`** (`0.02`, range `≥ 0`): Mean rate (`μ`) at which severity advances each tick; health loss per tick equals current severity. Setting `0` produces an unbiased random walk when `RANDOM_PROGRESS` is enabled (or permanent asymptomatic carriers when deterministic).
+- **`PROGRESS_RATE`** (`0.02`, range `≥ 0`): Mean rate (`μ`) at which severity advances each tick. Every agent starts with `100 HP`, and infected hosts lose `severity` HP per tick (dying at `HP ≤ 0`). Setting `0` produces an unbiased random walk when `RANDOM_PROGRESS` is enabled (or permanent asymptomatic carriers when deterministic).
 - **`PROGRESS_STD_DEV`** (`0.02`, range `≥ 0`): Standard deviation (`σ`) of per-tick severity deltas when `RANDOM_PROGRESS` is enabled (`Normal(μ, σ)`).
 - **`TRANSFER_PROB`** (`0.3`): Raw per-tick probability of infecting a nearby susceptible person when neither party is masked.
 - **`MASKED_RATIO`** (`0.4`): Fraction of the population wearing masks.
