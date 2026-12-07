@@ -1,177 +1,348 @@
-#include <random>
-#include <ctime>
-#include <iostream>
-#include <string>
 #include "header.hpp"
-using namespace std;
 
-float COUGHT_MARGIN;
-float PROGRESS_RATE;
-float TRANSFER_PROB;
-float MASKED_RATIO;
-float JUMP_PROB;
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <sstream>
+#include <string>
 
-int MAP_SIZE;
-int POPULATION_SIZE;
-int RANGE;
+namespace {
 
-bool CORPSE_HANDLE;
-bool AIRBRONE;
-bool RANDOM_PROGRESS;
+inline void appendInt(std::string& out, int value) {
+    char buf[16];
+    auto res = std::to_chars(buf, buf + sizeof(buf), value);
+    out.append(buf, res.ptr);
+}
 
-default_random_engine generator;
-normal_distribution<float> normal;
+inline void appendCoords(std::string& out, const std::vector<int>& coords) {
+    out.push_back('[');
+    for (size_t i = 0; i < coords.size(); ++i) {
+        if (i > 0) out.push_back(',');
+        appendInt(out, coords[i]);
+    }
+    out.push_back(']');
+}
 
-Person::Person(){
+} // namespace
+
+void Person::infect() {
+    infected = true;
     coughing = false;
-    fever = false;
-    antibody = false;
-    jump = JUMP_PROB;
-    hp = 100.0;
-    disease = nullptr;
-    x = rand() % MAP_SIZE;
-    y = rand() % MAP_SIZE;
-    if (rand() % 1000 < (int) (MASKED_RATIO * 1000))
-        masked = true;
-    else 
-        masked = false;
+    disease.severity = 0.0f;
+    disease.locked = true;
 }
 
-inline void Person::get(Pathogen* p){
-    disease = p;
-    p->host = this;
-}
-
-inline void Person::cure(){
+void Person::cure() {
     antibody = true;
-    delete disease;
-    disease = nullptr;
+    infected = false;
+    coughing = false;
+    disease.severity = 0.0f;
+    disease.locked = true;
 }
 
-void Person::act(){
-    if( rand() % 1000 < (int) (jump * 1000)){
-        x = rand() % MAP_SIZE;
-        y = rand() % MAP_SIZE;
+void SpatialHashGrid::init(int populationSize, int cellSize) {
+    cellSize_ = std::max(1, cellSize);
+    uint32_t bucketCount = 1024;
+    const uint32_t target = static_cast<uint32_t>(std::max(populationSize, 1)) * 2u;
+    while (bucketCount < target && bucketCount < (1u << 22)) {
+        bucketCount <<= 1;
     }
-    else{
-        x += 4 * (rand() % 2) - 2;
-        y += 4 * (rand() % 2) - 2;
-    }
-    if (disease)
-        disease->locked = false; 
-} 
-
-Pathogen::Pathogen(){
-    locked = true;
-    random = RANDOM_PROGRESS;
-    host = nullptr;
-    severity = 0.0;
-    r = RANGE;
-    transfer = TRANSFER_PROB;
-    coughing = COUGHT_MARGIN;
-    progress = PROGRESS_RATE;
-    airbrone = AIRBRONE;
+    bucketMask_ = bucketCount - 1u;
+    head_.assign(bucketCount, -1);
+    next_.assign(static_cast<size_t>(std::max(populationSize, 1)), -1);
+    touchedBuckets_.reserve(static_cast<size_t>(std::max(populationSize, 1)));
 }
 
-void Pathogen::act(Person* population){
+void SpatialHashGrid::clear() {
+    for (uint32_t b : touchedBuckets_) {
+        head_[b] = -1;
+    }
+    touchedBuckets_.clear();
+}
 
-    if (locked)
+void SpatialHashGrid::insert(int personIdx, int x, int y) {
+    const uint32_t b = hashCell(cellCoord(x), cellCoord(y));
+    if (head_[b] == -1) {
+        touchedBuckets_.push_back(b);
+    }
+    next_[personIdx] = head_[b];
+    head_[b] = personIdx;
+}
+
+Simulation::Simulation(const SimConfig& config, uint32_t seed)
+    : cfg_(config),
+      jumpThreshold_(static_cast<int>(config.jumpProb * 10000.0f)),
+      transferThreshold_(static_cast<int>(config.transferProb * 10000.0f)),
+      rng_(seed == 0 ? std::random_device{}() : seed),
+      normalDist_(config.progressRate, std::max(config.progressRate, 1e-6f)) {
+
+    cfg_.mapSize = std::max(10, cfg_.mapSize);
+    cfg_.populationSize = std::clamp(cfg_.populationSize, 1, 100000);
+    cfg_.range = std::max(1, cfg_.range);
+
+    const int maxRange = cfg_.airborne ? (cfg_.range * 2) : cfg_.range;
+    vulnerableGrid_.init(cfg_.populationSize, maxRange);
+
+    population_.resize(static_cast<size_t>(cfg_.populationSize));
+    std::uniform_int_distribution<int> coordDist(0, cfg_.mapSize - 1);
+    std::uniform_int_distribution<int> probDist(0, 9999);
+    const int maskThreshold = static_cast<int>(cfg_.maskedRatio * 10000.0f);
+
+    for (Person& p : population_) {
+        p.hp = 100.0f;
+        p.x = coordDist(rng_);
+        p.y = coordDist(rng_);
+        p.masked = probDist(rng_) < maskThreshold;
+        p.infected = false;
+        p.coughing = false;
+        p.antibody = false;
+    }
+
+    std::uniform_int_distribution<int> sourceDist(0, cfg_.populationSize - 1);
+    population_[static_cast<size_t>(sourceDist(rng_))].infect();
+}
+
+void Simulation::movePerson(Person& p) {
+    const uint32_t r = rng_();
+    if (static_cast<int>(r % 10000u) < jumpThreshold_) {
+        p.x = static_cast<int>(rng_() % static_cast<uint32_t>(cfg_.mapSize));
+        p.y = static_cast<int>(rng_() % static_cast<uint32_t>(cfg_.mapSize));
+    } else {
+        const int dx = ((r >> 16) & 1u) ? 2 : -2;
+        const int dy = ((r >> 17) & 1u) ? 2 : -2;
+        p.x += dx;
+        p.y += dy;
+    }
+    if (p.infected) {
+        p.disease.locked = false;
+    }
+}
+
+void Simulation::actPathogen(Person& host) {
+    if (host.disease.locked) {
         return;
+    }
 
-    if (random)
-        severity += normal(generator);
-    else
-        severity += progress;
-    if (severity > coughing)
-        host->coughing = true;
-    if (severity < 0.0){
-        host->cure();
+    if (cfg_.randomProgress) {
+        host.disease.severity += normalDist_(rng_);
+    } else {
+        host.disease.severity += cfg_.progressRate;
+    }
+
+    if (host.disease.severity > cfg_.coughMargin) {
+        host.coughing = true;
+    }
+
+    if (host.disease.severity < 0.0f) {
+        host.cure();
         return;
     }
-    host->hp -= severity;
-    
-    for(int i = 0; i < POPULATION_SIZE; ++i){
-        Person& p = population[i];
-        if (p.disease)
-            continue;
-        else{
-            bool close = within(range(), *host, p);
-            bool hit = rand() % 1000 < (int) (transfer * 1000);
-            bool vulnerable = !p.antibody;
-            if (close && hit && vulnerable)
-                p.get(new Pathogen());
-        }            
-    }
-} 
 
-inline int Pathogen::range(){
-    if ((severity > coughing) && airbrone)
-        return r * 2;
-    else
-        return r;
-}
+    host.hp -= host.disease.severity;
 
-inline bool Pathogen::within(int r, Person& a, Person& b){
-    int dx = a.x - b.x;
-    int dy = a.y - b.y;
-    if ((a.masked || b.masked) && (rand() % 1000 <500))
-        return false;
-    else
-        return (dx * dx) + (dy * dy) <= r * r;
-}
+    const int effRange = (host.disease.severity > cfg_.coughMargin && cfg_.airborne)
+                             ? (cfg_.range * 2)
+                             : cfg_.range;
+    const int effRangeSq = effRange * effRange;
 
-inline string position(Person* p){
-    return to_string(p->x) + '_' + to_string(p->y) + '_';
-}
+    const int cx = vulnerableGrid_.cellCoord(host.x);
+    const int cy = vulnerableGrid_.cellCoord(host.y);
 
-int main(int argc, char* argv[]){
-
-    COUGHT_MARGIN = stof(argv[1]);
-    PROGRESS_RATE = stof(argv[2]);
-    TRANSFER_PROB = stof(argv[3]);
-    MASKED_RATIO = stof(argv[4]);
-    JUMP_PROB = stof(argv[5]);
-
-    MAP_SIZE = stoi(argv[6]);
-    POPULATION_SIZE = stoi(argv[7]);
-    RANGE = stoi(argv[8]);
-
-    CORPSE_HANDLE = stoi(argv[9]);
-    AIRBRONE = stoi(argv[10]);
-    RANDOM_PROGRESS = stoi(argv[11]);
-
-    srand(time(nullptr));
-    normal = normal_distribution<float>(PROGRESS_RATE, PROGRESS_RATE);
-
-    Person* population = new Person[POPULATION_SIZE];
-
-    int source = rand() % POPULATION_SIZE;
-    population[source].get(new Pathogen());
-
-    while(true){
-        int i = 0;
-        Person* person = population;
-        string death = "";
-        string infected = "";
-        string healthy = "";
-        while(i < POPULATION_SIZE){
-            if (person->hp > 0)
-                person->act();
-            if (person->disease)
-                if (!CORPSE_HANDLE || person->hp > 0)
-                    person->disease->act(population);
-            if (person->disease && person->hp > 0)
-                infected += position(person);
-            if (person->hp <= 0)
-                death += position(person);
-            if (!person->disease)
-                healthy += position(person);
-            ++person;
-            ++i;
+    for (int ox = -1; ox <= 1; ++ox) {
+        for (int oy = -1; oy <= 1; ++oy) {
+            const uint32_t bucket = vulnerableGrid_.hashCell(cx + ox, cy + oy);
+            for (int idx = vulnerableGrid_.headOf(bucket); idx != -1; idx = vulnerableGrid_.nextOf(idx)) {
+                Person& target = population_[static_cast<size_t>(idx)];
+                if (target.infected || target.antibody) {
+                    continue;
+                }
+                const int dx = host.x - target.x;
+                const int dy = host.y - target.y;
+                if ((dx * dx + dy * dy) > effRangeSq) {
+                    continue;
+                }
+                if ((host.masked || target.masked) && ((rng_() & 1u) == 0u)) {
+                    continue;
+                }
+                if (static_cast<int>(rng_() % 10000u) < transferThreshold_) {
+                    target.infect();
+                }
+            }
         }
-        cout << infected << endl;
-        cout << death << endl;
-        cout << healthy << endl;
-        cin.get();  
     }
+}
+
+void Simulation::step() {
+    // 1. Move living people and unlock existing infections for this tick.
+    for (Person& p : population_) {
+        if (p.hp > 0.0f) {
+            movePerson(p);
+        }
+    }
+
+    // 2. Index currently vulnerable individuals into the O(1) spatial hash grid.
+    vulnerableGrid_.clear();
+    const int n = static_cast<int>(population_.size());
+    for (int i = 0; i < n; ++i) {
+        const Person& p = population_[static_cast<size_t>(i)];
+        if (!p.infected && !p.antibody) {
+            vulnerableGrid_.insert(i, p.x, p.y);
+        }
+    }
+
+    // 3. Advance pathogen progression and neighborhood transmission.
+    for (Person& p : population_) {
+        if (p.infected && (!cfg_.corpseHandle || p.hp > 0.0f)) {
+            actPathogen(p);
+        }
+    }
+
+    ++iteration_;
+}
+
+void Simulation::serializeFrameJson(std::string& out, double stepMs) const {
+    std::vector<int> healthy;
+    std::vector<int> immune;
+    std::vector<int> infected;
+    std::vector<int> coughing;
+    std::vector<int> dead;
+
+    const size_t n = population_.size();
+    healthy.reserve(n * 2);
+    immune.reserve(n / 2);
+    infected.reserve(n / 2);
+    coughing.reserve(n / 2);
+    dead.reserve(n / 2);
+
+    int minX = 0, maxX = cfg_.mapSize;
+    int minY = 0, maxY = cfg_.mapSize;
+
+    for (const Person& p : population_) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+
+        if (p.hp <= 0.0f) {
+            dead.push_back(p.x);
+            dead.push_back(p.y);
+        } else if (p.infected) {
+            if (p.coughing) {
+                coughing.push_back(p.x);
+                coughing.push_back(p.y);
+            } else {
+                infected.push_back(p.x);
+                infected.push_back(p.y);
+            }
+        } else if (p.antibody) {
+            immune.push_back(p.x);
+            immune.push_back(p.y);
+        } else {
+            healthy.push_back(p.x);
+            healthy.push_back(p.y);
+        }
+    }
+
+    out.clear();
+    out.reserve(n * 10 + 256);
+
+    const int hCount = static_cast<int>(healthy.size() / 2);
+    const int rCount = static_cast<int>(immune.size() / 2);
+    const int iCount = static_cast<int>(infected.size() / 2);
+    const int cCount = static_cast<int>(coughing.size() / 2);
+    const int dCount = static_cast<int>(dead.size() / 2);
+
+    out.append("{\"iter\":");
+    appendInt(out, iteration_);
+    out.append(",\"mapSize\":");
+    appendInt(out, cfg_.mapSize);
+    out.append(",\"stepMs\":");
+    char msBuf[32];
+    std::snprintf(msBuf, sizeof(msBuf), "%.3f", stepMs);
+    out.append(msBuf);
+    out.append(",\"bounds\":[");
+    appendInt(out, minX); out.push_back(',');
+    appendInt(out, maxX); out.push_back(',');
+    appendInt(out, minY); out.push_back(',');
+    appendInt(out, maxY);
+    out.append("],\"counts\":{\"healthy\":");
+    appendInt(out, hCount);
+    out.append(",\"immune\":");
+    appendInt(out, rCount);
+    out.append(",\"infected\":");
+    appendInt(out, iCount + cCount);
+    out.append(",\"coughing\":");
+    appendInt(out, cCount);
+    out.append(",\"dead\":");
+    appendInt(out, dCount);
+    out.append(",\"total\":");
+    appendInt(out, static_cast<int>(n));
+    out.append("},\"h\":");
+    appendCoords(out, healthy);
+    out.append(",\"r\":");
+    appendCoords(out, immune);
+    out.append(",\"i\":");
+    appendCoords(out, infected);
+    out.append(",\"c\":");
+    appendCoords(out, coughing);
+    out.append(",\"d\":");
+    appendCoords(out, dead);
+    out.push_back('}');
+}
+
+int main(int argc, char* argv[]) {
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
+    SimConfig cfg;
+    if (argc >= 12) {
+        cfg.coughMargin = std::stof(argv[1]);
+        cfg.progressRate = std::stof(argv[2]);
+        cfg.transferProb = std::stof(argv[3]);
+        cfg.maskedRatio = std::stof(argv[4]);
+        cfg.jumpProb = std::stof(argv[5]);
+
+        cfg.mapSize = std::stoi(argv[6]);
+        cfg.populationSize = std::stoi(argv[7]);
+        cfg.range = std::stoi(argv[8]);
+
+        cfg.corpseHandle = std::stoi(argv[9]) != 0;
+        cfg.airborne = std::stoi(argv[10]) != 0;
+        cfg.randomProgress = std::stoi(argv[11]) != 0;
+    }
+
+    Simulation sim(cfg);
+    std::string outBuf;
+    std::string line;
+
+    while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        if (line == "QUIT" || line == "quit") {
+            break;
+        }
+
+        int steps = 1;
+        if (line.rfind("STEP", 0) == 0) {
+            std::istringstream iss(line);
+            std::string cmd;
+            iss >> cmd >> steps;
+            steps = std::clamp(steps, 1, 200);
+        }
+
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int s = 0; s < steps; ++s) {
+            sim.step();
+        }
+        const auto t1 = std::chrono::steady_clock::now();
+        const double stepMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+        sim.serializeFrameJson(outBuf, stepMs);
+        std::cout << outBuf << '\n' << std::flush;
+    }
+
+    return 0;
 }

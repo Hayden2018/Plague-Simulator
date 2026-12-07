@@ -1,0 +1,11 @@
+# Compiled binaries
+backend.exe
+*.exe
+*.obj
+*.o
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
