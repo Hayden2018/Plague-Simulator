@@ -70,6 +70,6 @@ powershell -ExecutionPolicy Bypass -File .\app-server.ps1
 - **`AIRBRONE`** (`true`): When enabled, coughing individuals transmit at `2 × RANGE`.
 - **`RANDOM_PROGRESS`** (`true`): When enabled, severity deltas are drawn from `Normal(PROGRESS_RATE, PROGRESS_STD_DEV)` (allowing recovery with antibodies if severity drops below `0`); otherwise severity increases linearly by `PROGRESS_RATE`.
 
-## Roadmap / TODO
+## TODO / Future Ideas
 
-- **Vaccination Rate (`VACCINATION_RATE`):** Each iteration, vaccinate a configurable percentage of healthy susceptible agents so they gain immunity directly (optionally paired with a rollout start iteration or vaccine effectiveness).
+- **Vaccination Rate:** Add a per-tick vaccination rollout parameter where `rate%` of susceptible healthy individuals are vaccinated each turn and gain immunity (optionally with configurable rollout start iteration and vaccine efficacy).
